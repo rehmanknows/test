@@ -229,7 +229,7 @@
 
     <div class="mutedline"></div>
     <p class="tiny" style="margin:0">
-      Password reset: Admin can change the passwords.
+      Passwords are stored in this file. Admin can change them in the PASSWORDS section.
     </p>
   </div>
 </div>
@@ -383,7 +383,7 @@
 <div class="toast" id="toast"></div>
 
 
-<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
   
@@ -407,7 +407,7 @@ const firebaseConfig = {
 
 firebase.initializeApp(firebaseConfig);
 const db = firebase.firestore();
-  const auth = firebase.auth();
+  
 
 
 
@@ -417,7 +417,16 @@ const db = firebase.firestore();
 
 
 
-  const MEMBERS = ["Usman", "Rehman", "Usama", "Umar"];
+  const MEMBERS = ["Usman","Rehman","Usama","Umar"];
+// Manual login passwords. Change these values directly in this file.
+const PASSWORDS = {
+  Admin: "0000",
+  Usman: "0000",
+  Rehman: "0000",
+  Usama: "0000",
+  Umar: "0000"
+};
+
 let ledger = {};
 
 function sanitizeLedgerData(data) {
@@ -445,12 +454,11 @@ async function loadLedger() {
 
   if (!doc.exists) {
     const initData = {
-      members: ["Usman", "Rehman", "Usama", "Umar"],
+      members: ["Usman", "Rehman", "Usama"],
       balances: {
         Usman: 0,
         Rehman: 0,
-        Usama: 0,
-        Umar: 0
+        Usama: 0
       },
       transactions: []
     };
@@ -472,13 +480,9 @@ async function saveLedger(state) {
 
   // ========= Session =========
 
-  async function isAdmin() {
-  const user = auth.currentUser;
-  if (!user) return false;
-
-  const snap = await db.collection("users").doc(user.uid).get();
-  return snap.exists && snap.data().role === "admin";
-}
+  function isAdmin() {
+    return currentUser === "Admin";
+  }
 
 
   // ========= Helpers =========
@@ -508,14 +512,7 @@ async function saveLedger(state) {
 }
 
 function getMemberName() {
-  if (!auth.currentUser) return null;
-
-  const email = auth.currentUser.email;
-
-  const EMAIL_TO_MEMBER = {
-    "usman@gmail.com": "Usman",
-    "rehman@gmail.com": "Rehman",
-    "usama@gmail.com": "Usama"
+    return currentUser === "Admin" ? null : currentUser;
   };
 
   return EMAIL_TO_MEMBER[email] || null;
@@ -533,7 +530,7 @@ function getMemberName() {
   function initLoginSelect() {
     const sel = document.getElementById("loginPerson");
     sel.innerHTML = "";
-    MEMBERS.forEach(m => sel.append(new Option(m, m)));
+    ["Admin", ...MEMBERS].forEach(m => sel.append(new Option(m, m)));
   }
 
 function login() {
@@ -543,35 +540,22 @@ function login() {
   if (!name) return toast("Select your name");
   if (!pw) return toast("Enter password");
 
-  // EXPLICIT mapping (no assumptions)
-  const EMAIL_MAP = {
-    Usman:  "usman@gmail.com",
-    Rehman: "rehman@gmail.com",
-    Usama:  "usama@gmail.com"
-  };
+  if (PASSWORDS[name] !== pw) {
+    return toast("Wrong name or password");
+  }
 
-  const email = EMAIL_MAP[name];
-  if (!email) return toast("User not configured");
-
-  auth.signInWithEmailAndPassword(email, pw)
-    .then(() => {
-      document.getElementById("loginPassword").value = "";
-      startApp();
-    })
-    .catch((err) => {
-      console.error(err);
-      toast("Wrong name or password");
-    });
+  currentUser = name;
+  document.getElementById("loginPassword").value = "";
+  startApp();
 }
 
 
 function logout() {
-  auth.signOut().then(() => {
-    document.getElementById("loginOverlay").classList.remove("hidden");
-    document.getElementById("bottomNav").style.display = "none";
-    hideAllScreens();
-    setHeader("Roommates Ledger", "Please login to continue");
-  });
+  currentUser = null;
+  document.getElementById("loginOverlay").classList.remove("hidden");
+  hideAllScreens();
+  setHeader("Roommates Ledger", "Please login to continue");
+});
 }
 
 
@@ -815,7 +799,7 @@ async function wipeAll() {
   if (!confirm("Wipe ALL data? Balances + transactions delete ho jayenge.")) return;
 
   const emptyData = {
-    members: ["Usman", "Rehman", "Usama", "Umar"],
+    members: ["Usman", "Rehman", "Usama"],
     balances: {
       Usman: 0,
       Rehman: 0,
@@ -917,11 +901,24 @@ async function wipeAll() {
     toast("Downloaded CSV");
   }
 
-  // ========= App start =========
-async function startApp() {
-  const user = auth.currentUser;
+  function startLedgerSync() {
+  if (window._ledgerUnsubscribe) window._ledgerUnsubscribe();
+  window._ledgerUnsubscribe = db.collection("ledger").doc("main").onSnapshot((snap) => {
+    if (!snap.exists) return;
+    ledger = snap.data();
+    if (currentUser === "Admin") {
+      try { renderReport(); } catch(e) {}
+      try { renderTxList(); } catch(e) {}
+      try { renderHome(); } catch(e) {}
+    } else if (currentUser) {
+      try { renderViewer(); } catch(e) {}
+    }
+  });
+}
 
-  if (!user) {
+// ========= App start =========
+async function startApp() {
+  if (!currentUser) {
     document.getElementById("loginOverlay").classList.remove("hidden");
     document.getElementById("bottomNav").style.display = "none";
     hideAllScreens();
@@ -930,9 +927,10 @@ async function startApp() {
   }
 
   ledger = await loadLedger();
+  startLedgerSync();
   document.getElementById("loginOverlay").classList.add("hidden");
 
-  const admin = await isAdmin();
+  const admin = currentUser === "Admin";
 
   if (admin) {
     document.getElementById("bottomNav").style.display = "block";
@@ -944,7 +942,7 @@ async function startApp() {
     document.getElementById("main").classList.add("viewer-main");
     hideAllScreens();
     document.getElementById("screen-viewer").classList.add("active");
-    setHeader("Your Balance", "You can only view your account");
+    setHeader("Your Balance", currentUser);
     renderViewer();
   }
 }
