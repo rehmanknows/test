@@ -421,7 +421,7 @@
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
-
+  
 
 
 
@@ -712,7 +712,6 @@ if (!user) {
     `;
     box.appendChild(div);
 
-    const tx = ledger.transactions.filter(t => affectsUser(t, user)).slice(0, 15);
     const tx = filterTransactions(ledger.transactions.filter(t => affectsUser(t, user)),'viewer');
     const el = document.getElementById("viewerTx");
     if (!tx.length) { el.textContent = "No transactions yet."; return; }
@@ -913,7 +912,6 @@ async function wipeAll() {
 
 
     const el = document.getElementById("txList");
-    const tx = ledger.transactions.slice(0, 15);
     const tx = filterTransactions(ledger.transactions,'admin');
     if (!tx.length) { el.textContent = "No transactions yet."; return; }
 
@@ -953,7 +951,6 @@ async function wipeAll() {
     toast("Downloaded CSV");
   }
 
-  // ========= App start =========
   
 function filterTransactions(list,prefix){
   const f=document.getElementById(prefix+"From");
