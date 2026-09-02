@@ -385,7 +385,6 @@
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
   
 
 
@@ -427,14 +426,17 @@ const PASSWORDS = {
   Umar: "0000"
 };
 
+let currentUser = null;
 let ledger = {};
 
 function sanitizeLedgerData(data) {
   const sanitized = data || {};
   sanitized.members = Array.isArray(sanitized.members)
     ? sanitized.members.filter(m => MEMBERS.includes(m))
-    : [...MEMBERS];
-  if (!sanitized.members.length) sanitized.members = [...MEMBERS];
+    : [];
+  MEMBERS.forEach(m => {
+    if (!sanitized.members.includes(m)) sanitized.members.push(m);
+  });
 
   sanitized.balances = sanitized.balances || {};
   sanitized.members.forEach((m) => {
@@ -454,11 +456,12 @@ async function loadLedger() {
 
   if (!doc.exists) {
     const initData = {
-      members: ["Usman", "Rehman", "Usama"],
+      members: ["Usman", "Rehman", "Usama", "Umar"],
       balances: {
         Usman: 0,
         Rehman: 0,
-        Usama: 0
+        Usama: 0,
+        Umar: 0
       },
       transactions: []
     };
@@ -513,14 +516,9 @@ async function saveLedger(state) {
 
 function getMemberName() {
     return currentUser === "Admin" ? null : currentUser;
-  };
+  }
 
-  return EMAIL_TO_MEMBER[email] || null;
-}
-
-
-
-  // ========= Header =========
+// ========= Header =========
   function setHeader(title, subtitle) {
     document.getElementById("title").textContent = title;
     document.getElementById("subtitle").textContent = subtitle;
@@ -552,14 +550,14 @@ function login() {
 
 function logout() {
   currentUser = null;
+  if (window._ledgerUnsubscribe) { window._ledgerUnsubscribe(); window._ledgerUnsubscribe = null; }
   document.getElementById("loginOverlay").classList.remove("hidden");
   hideAllScreens();
   setHeader("Roommates Ledger", "Please login to continue");
-});
 }
 
 
-  // ========= Screens / Tabs =========
+// ========= Screens / Tabs =========
   function hideAllScreens() {
     document.querySelectorAll(".screen").forEach(s => s.classList.remove("active"));
   }
@@ -589,7 +587,7 @@ function logout() {
 
   // ========= Admin init =========
   function initAdminUI() {
-    document.getElementById("adminName").textContent = auth.currentUser.email.split("@")[0];
+    document.getElementById("adminName").textContent = currentUser || "Admin";
     document.getElementById("membersPill").textContent = ledger.members.join(", ");
 
     // Populate selects
@@ -617,7 +615,7 @@ function logout() {
 
   function renderAdminHome() {
     renderBalances();
-    document.getElementById("adminName").textContent = auth.currentUser.email.split("@")[0];
+    document.getElementById("adminName").textContent = currentUser || "Admin";
 
   }
 
@@ -952,42 +950,12 @@ async function startApp() {
   document.addEventListener("input", (e) => {
     if (e.target && e.target.id === "shAmount") updateSharedHint();
   });
-// 🔄 REAL-TIME FIREBASE SYNC
-db.collection("ledger").doc("main")
-  .onSnapshot((doc) => {
-    if (!doc.exists) return;
-
-    ledger = sanitizeLedgerData(doc.data());
-
-    if (!auth.currentUser) return;
-
-
-    if (IS_ADMIN) {
-  renderAdminHome();
-  renderReport();
-  renderTxList();
-} else {
-  renderViewer();
-}
-
-  });
-
-  // ========= Boot =========
+// ========= Boot =========
   initLoginSelect();
   bindShowPwToggle();
   startApp();
 
-  auth.onAuthStateChanged((user) => {
-  if (user) {
-    startApp();
-  } else {
-    document.getElementById("loginOverlay").classList.remove("hidden");
-  }
-});
 
 </script>
-
-
-
 </body>
 </html>
