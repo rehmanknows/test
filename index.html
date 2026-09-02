@@ -229,7 +229,7 @@
 
     <div class="mutedline"></div>
     <p class="tiny" style="margin:0">
-      Passwords are stored in this file. Admin can change them in the PASSWORDS section.
+      Password reset: Admin can change the passwords.
     </p>
   </div>
 </div>
@@ -255,6 +255,24 @@
 
     <div class="card">
       <h3 style="margin:0 0 6px;font-size:14px;color:var(--muted)">Your recent transactions</h3>
+
+      <div class="row" style="margin-bottom:10px;gap:8px;flex-wrap:wrap">
+        <button class="btn secondary inlinebtn" onclick="applyQuickFilter('viewer','today')">Today</button>
+        <button class="btn secondary inlinebtn" onclick="applyQuickFilter('viewer','week')">This Week</button>
+        <button class="btn secondary inlinebtn" onclick="applyQuickFilter('viewer','month')">This Month</button>
+        <button class="btn secondary inlinebtn" onclick="applyQuickFilter('viewer','lastmonth')">Last Month</button>
+        <button class="btn secondary inlinebtn" onclick="applyQuickFilter('viewer','all')">All</button>
+      </div>
+
+      <div class="row">
+        <input id="viewerFrom" type="date" />
+        <input id="viewerTo" type="date" />
+      </div>
+      <div class="actions">
+        <button class="btn" onclick="renderViewer()">Show</button>
+        <button class="btn secondary" onclick="document.getElementById('viewerFrom').value='';document.getElementById('viewerTo').value='';renderViewer();">Reset</button>
+      </div>
+
       <div id="viewerTx" class="tiny"></div>
     </div>
   </section>
@@ -359,6 +377,23 @@
         <button class="btn secondary" onclick="downloadCSV()">CSV</button>
       </div>
 
+      <div class="row" style="margin-top:10px">
+        <button class="btn secondary inlinebtn" onclick="applyQuickFilter('admin','today')">Today</button>
+        <button class="btn secondary inlinebtn" onclick="applyQuickFilter('admin','week')">This Week</button>
+        <button class="btn secondary inlinebtn" onclick="applyQuickFilter('admin','month')">This Month</button>
+        <button class="btn secondary inlinebtn" onclick="applyQuickFilter('admin','lastmonth')">Last Month</button>
+        <button class="btn secondary inlinebtn" onclick="applyQuickFilter('admin','all')">All</button>
+      </div>
+
+      <div class="row">
+        <input id="adminFrom" type="date"/>
+        <input id="adminTo" type="date"/>
+      </div>
+      <div class="actions">
+        <button class="btn secondary" onclick="renderTxList()">Show</button>
+        <button class="btn secondary" onclick="document.getElementById('adminFrom').value='';document.getElementById('adminTo').value='';renderTxList();">Reset</button>
+      </div>
+
       <div id="report"></div>
 
       <div class="mutedline"></div>
@@ -383,9 +418,10 @@
 <div class="toast" id="toast"></div>
 
 
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
-  
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+
 
 
 
@@ -406,7 +442,7 @@ const firebaseConfig = {
 
 firebase.initializeApp(firebaseConfig);
 const db = firebase.firestore();
-  
+  const auth = firebase.auth();
 
 
 
@@ -416,27 +452,15 @@ const db = firebase.firestore();
 
 
 
-  const MEMBERS = ["Usman","Rehman","Usama","Umar"];
-// Manual login passwords. Change these values directly in this file.
-const PASSWORDS = {
-  Admin: "0000",
-  Usman: "0000",
-  Rehman: "0000",
-  Usama: "0000",
-  Umar: "0000"
-};
-
-let currentUser = null;
+  const MEMBERS = ["Usman", "Rehman", "Usama"];
 let ledger = {};
 
 function sanitizeLedgerData(data) {
   const sanitized = data || {};
   sanitized.members = Array.isArray(sanitized.members)
     ? sanitized.members.filter(m => MEMBERS.includes(m))
-    : [];
-  MEMBERS.forEach(m => {
-    if (!sanitized.members.includes(m)) sanitized.members.push(m);
-  });
+    : [...MEMBERS];
+  if (!sanitized.members.length) sanitized.members = [...MEMBERS];
 
   sanitized.balances = sanitized.balances || {};
   sanitized.members.forEach((m) => {
@@ -456,12 +480,11 @@ async function loadLedger() {
 
   if (!doc.exists) {
     const initData = {
-      members: ["Usman", "Rehman", "Usama", "Umar"],
+      members: ["Usman", "Rehman", "Usama"],
       balances: {
         Usman: 0,
         Rehman: 0,
-        Usama: 0,
-        Umar: 0
+        Usama: 0
       },
       transactions: []
     };
@@ -483,9 +506,13 @@ async function saveLedger(state) {
 
   // ========= Session =========
 
-  function isAdmin() {
-    return currentUser === "Admin";
-  }
+  async function isAdmin() {
+  const user = auth.currentUser;
+  if (!user) return false;
+
+  const snap = await db.collection("users").doc(user.uid).get();
+  return snap.exists && snap.data().role === "admin";
+}
 
 
   // ========= Helpers =========
@@ -515,10 +542,22 @@ async function saveLedger(state) {
 }
 
 function getMemberName() {
-    return currentUser === "Admin" ? null : currentUser;
-  }
+  if (!auth.currentUser) return null;
 
-// ========= Header =========
+  const email = auth.currentUser.email;
+
+  const EMAIL_TO_MEMBER = {
+    "usman@gmail.com": "Usman",
+    "rehman@gmail.com": "Rehman",
+    "usama@gmail.com": "Usama"
+  };
+
+  return EMAIL_TO_MEMBER[email] || null;
+}
+
+
+
+  // ========= Header =========
   function setHeader(title, subtitle) {
     document.getElementById("title").textContent = title;
     document.getElementById("subtitle").textContent = subtitle;
@@ -528,7 +567,7 @@ function getMemberName() {
   function initLoginSelect() {
     const sel = document.getElementById("loginPerson");
     sel.innerHTML = "";
-    ["Admin", ...MEMBERS].forEach(m => sel.append(new Option(m, m)));
+    MEMBERS.forEach(m => sel.append(new Option(m, m)));
   }
 
 function login() {
@@ -538,26 +577,39 @@ function login() {
   if (!name) return toast("Select your name");
   if (!pw) return toast("Enter password");
 
-  if (PASSWORDS[name] !== pw) {
-    return toast("Wrong name or password");
-  }
+  // EXPLICIT mapping (no assumptions)
+  const EMAIL_MAP = {
+    Usman:  "usman@gmail.com",
+    Rehman: "rehman@gmail.com",
+    Usama:  "usama@gmail.com"
+  };
 
-  currentUser = name;
-  document.getElementById("loginPassword").value = "";
-  startApp();
+  const email = EMAIL_MAP[name];
+  if (!email) return toast("User not configured");
+
+  auth.signInWithEmailAndPassword(email, pw)
+    .then(() => {
+      document.getElementById("loginPassword").value = "";
+      startApp();
+    })
+    .catch((err) => {
+      console.error(err);
+      toast("Wrong name or password");
+    });
 }
 
 
 function logout() {
-  currentUser = null;
-  if (window._ledgerUnsubscribe) { window._ledgerUnsubscribe(); window._ledgerUnsubscribe = null; }
-  document.getElementById("loginOverlay").classList.remove("hidden");
-  hideAllScreens();
-  setHeader("Roommates Ledger", "Please login to continue");
+  auth.signOut().then(() => {
+    document.getElementById("loginOverlay").classList.remove("hidden");
+    document.getElementById("bottomNav").style.display = "none";
+    hideAllScreens();
+    setHeader("Roommates Ledger", "Please login to continue");
+  });
 }
 
 
-// ========= Screens / Tabs =========
+  // ========= Screens / Tabs =========
   function hideAllScreens() {
     document.querySelectorAll(".screen").forEach(s => s.classList.remove("active"));
   }
@@ -587,7 +639,7 @@ function logout() {
 
   // ========= Admin init =========
   function initAdminUI() {
-    document.getElementById("adminName").textContent = currentUser || "Admin";
+    document.getElementById("adminName").textContent = auth.currentUser.email.split("@")[0];
     document.getElementById("membersPill").textContent = ledger.members.join(", ");
 
     // Populate selects
@@ -615,7 +667,7 @@ function logout() {
 
   function renderAdminHome() {
     renderBalances();
-    document.getElementById("adminName").textContent = currentUser || "Admin";
+    document.getElementById("adminName").textContent = auth.currentUser.email.split("@")[0];
 
   }
 
@@ -661,6 +713,7 @@ if (!user) {
     box.appendChild(div);
 
     const tx = ledger.transactions.filter(t => affectsUser(t, user)).slice(0, 15);
+    const tx = filterTransactions(ledger.transactions.filter(t => affectsUser(t, user)),'viewer');
     const el = document.getElementById("viewerTx");
     if (!tx.length) { el.textContent = "No transactions yet."; return; }
 
@@ -861,6 +914,7 @@ async function wipeAll() {
 
     const el = document.getElementById("txList");
     const tx = ledger.transactions.slice(0, 15);
+    const tx = filterTransactions(ledger.transactions,'admin');
     if (!tx.length) { el.textContent = "No transactions yet."; return; }
 
     el.innerHTML = tx.map(t => {
@@ -899,24 +953,41 @@ async function wipeAll() {
     toast("Downloaded CSV");
   }
 
-  function startLedgerSync() {
-  if (window._ledgerUnsubscribe) window._ledgerUnsubscribe();
-  window._ledgerUnsubscribe = db.collection("ledger").doc("main").onSnapshot((snap) => {
-    if (!snap.exists) return;
-    ledger = snap.data();
-    if (currentUser === "Admin") {
-      try { renderReport(); } catch(e) {}
-      try { renderTxList(); } catch(e) {}
-      try { renderHome(); } catch(e) {}
-    } else if (currentUser) {
-      try { renderViewer(); } catch(e) {}
-    }
+  // ========= App start =========
+  
+function filterTransactions(list,prefix){
+  const f=document.getElementById(prefix+"From");
+  const t=document.getElementById(prefix+"To");
+  let from=f&&f.value?new Date(f.value):null;
+  let to=t&&t.value?new Date(t.value):null;
+  if(to) to.setHours(23,59,59,999);
+  return list.filter(x=>{
+    const d=new Date(x.time.replace(" ","T"));
+    if(from && d<from) return false;
+    if(to && d>to) return false;
+    return true;
   });
+}
+function applyQuickFilter(prefix,mode){
+ const fd=document.getElementById(prefix+"From");
+ const td=document.getElementById(prefix+"To");
+ const now=new Date();
+ let s=null,e=new Date(now);
+ if(mode==="all"){fd.value="";td.value=""; if(prefix==="viewer")renderViewer(); else renderTxList(); return;}
+ if(mode==="today"){s=new Date(now.getFullYear(),now.getMonth(),now.getDate());}
+ if(mode==="week"){const day=(now.getDay()+6)%7;s=new Date(now);s.setDate(now.getDate()-day);s.setHours(0,0,0,0);}
+ if(mode==="month"){s=new Date(now.getFullYear(),now.getMonth(),1);}
+ if(mode==="lastmonth"){s=new Date(now.getFullYear(),now.getMonth()-1,1);e=new Date(now.getFullYear(),now.getMonth(),0);}
+ fd.value=s.toISOString().slice(0,10);
+ td.value=e.toISOString().slice(0,10);
+ if(prefix==="viewer")renderViewer(); else renderTxList();
 }
 
 // ========= App start =========
 async function startApp() {
-  if (!currentUser) {
+  const user = auth.currentUser;
+
+  if (!user) {
     document.getElementById("loginOverlay").classList.remove("hidden");
     document.getElementById("bottomNav").style.display = "none";
     hideAllScreens();
@@ -925,10 +996,9 @@ async function startApp() {
   }
 
   ledger = await loadLedger();
-  startLedgerSync();
   document.getElementById("loginOverlay").classList.add("hidden");
 
-  const admin = currentUser === "Admin";
+  const admin = await isAdmin();
 
   if (admin) {
     document.getElementById("bottomNav").style.display = "block";
@@ -940,7 +1010,7 @@ async function startApp() {
     document.getElementById("main").classList.add("viewer-main");
     hideAllScreens();
     document.getElementById("screen-viewer").classList.add("active");
-    setHeader("Your Balance", currentUser);
+    setHeader("Your Balance", "You can only view your account");
     renderViewer();
   }
 }
@@ -950,12 +1020,42 @@ async function startApp() {
   document.addEventListener("input", (e) => {
     if (e.target && e.target.id === "shAmount") updateSharedHint();
   });
-// ========= Boot =========
+// 🔄 REAL-TIME FIREBASE SYNC
+db.collection("ledger").doc("main")
+  .onSnapshot((doc) => {
+    if (!doc.exists) return;
+
+    ledger = sanitizeLedgerData(doc.data());
+
+    if (!auth.currentUser) return;
+
+
+    if (IS_ADMIN) {
+  renderAdminHome();
+  renderReport();
+  renderTxList();
+} else {
+  renderViewer();
+}
+
+  });
+
+  // ========= Boot =========
   initLoginSelect();
   bindShowPwToggle();
   startApp();
 
+  auth.onAuthStateChanged((user) => {
+  if (user) {
+    startApp();
+  } else {
+    document.getElementById("loginOverlay").classList.remove("hidden");
+  }
+});
 
 </script>
+
+
+
 </body>
 </html>
