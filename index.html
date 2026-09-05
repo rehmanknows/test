@@ -452,7 +452,7 @@ const db = firebase.firestore();
 
 
 
-  const MEMBERS = ["Usman", "Rehman", "Usama"];
+  const MEMBERS = ["Usman", "Rehman", "Usama", "Umer"];
 let ledger = {};
 
 function sanitizeLedgerData(data) {
@@ -460,6 +460,11 @@ function sanitizeLedgerData(data) {
   sanitized.members = Array.isArray(sanitized.members)
     ? sanitized.members.filter(m => MEMBERS.includes(m))
     : [...MEMBERS];
+
+  // Keep existing members/data, but automatically add any newly configured member.
+  MEMBERS.forEach((m) => {
+    if (!sanitized.members.includes(m)) sanitized.members.push(m);
+  });
   if (!sanitized.members.length) sanitized.members = [...MEMBERS];
 
   sanitized.balances = sanitized.balances || {};
@@ -480,12 +485,8 @@ async function loadLedger() {
 
   if (!doc.exists) {
     const initData = {
-      members: ["Usman", "Rehman", "Usama"],
-      balances: {
-        Usman: 0,
-        Rehman: 0,
-        Usama: 0
-      },
+      members: [...MEMBERS],
+      balances: Object.fromEntries(MEMBERS.map(m => [m, 0])),
       transactions: []
     };
     await db.collection("ledger").doc("main").set(initData);
@@ -549,7 +550,8 @@ function getMemberName() {
   const EMAIL_TO_MEMBER = {
     "usman@gmail.com": "Usman",
     "rehman@gmail.com": "Rehman",
-    "usama@gmail.com": "Usama"
+    "usama@gmail.com": "Usama",
+     "umer@gmail.com": "Umer"
   };
 
   return EMAIL_TO_MEMBER[email] || null;
@@ -581,7 +583,8 @@ function login() {
   const EMAIL_MAP = {
     Usman:  "usman@gmail.com",
     Rehman: "rehman@gmail.com",
-    Usama:  "usama@gmail.com"
+    Usama:  "usama@gmail.com",
+     Umer:   "umer@gmail.com"
   };
 
   const email = EMAIL_MAP[name];
@@ -849,12 +852,8 @@ async function wipeAll() {
   if (!confirm("Wipe ALL data? Balances + transactions delete ho jayenge.")) return;
 
   const emptyData = {
-    members: ["Usman", "Rehman", "Usama"],
-    balances: {
-      Usman: 0,
-      Rehman: 0,
-      Usama: 0
-    },
+    members: [...MEMBERS],
+    balances: Object.fromEntries(MEMBERS.map(m => [m, 0])),
     transactions: []
   };
 
@@ -1027,13 +1026,15 @@ db.collection("ledger").doc("main")
     if (!auth.currentUser) return;
 
 
-    if (IS_ADMIN) {
-  renderAdminHome();
-  renderReport();
-  renderTxList();
-} else {
-  renderViewer();
-}
+    isAdmin().then((admin) => {
+      if (admin) {
+        renderAdminHome();
+        renderReport();
+        renderTxList();
+      } else {
+        renderViewer();
+      }
+    });
 
   });
 
